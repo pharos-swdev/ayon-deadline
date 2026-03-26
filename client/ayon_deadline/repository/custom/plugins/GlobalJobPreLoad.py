@@ -1,4 +1,4 @@
-# /usr/bin/env python3
+#!/usr/bin/env python2
 # -*- coding: utf-8 -*-
 import io
 import os
@@ -127,7 +127,7 @@ class OpenPypeVersion:
             return self.major == other.major and self.minor == other.minor
         return False
 
-    def __bool__(self):
+    def __nonzero__(self):
         return self.is_valid
 
     def __repr__(self):
@@ -416,7 +416,9 @@ def inject_openpype_environment(deadlinePlugin):
         if "PATH" in contents:
             # Set os.environ[PATH] so studio settings' path entries
             # can be used to define search path for executables.
-            print(f">>> Setting 'PATH' Environment to: {contents['PATH']}")
+            print(">>> Setting 'PATH' Environment to: {}".format(
+                contents['PATH'])
+            )
             os.environ["PATH"] = contents["PATH"]
 
         script_url = job.GetJobPluginInfoKeyValue("ScriptFilename")
@@ -474,15 +476,23 @@ def inject_ayon_environment(deadlinePlugin):
 
         ayon_server_url, ayon_api_key = handle_credentials(job)
 
+        # [PHAROS] Only Start: Set Api Key
+        # Remove when Deadline Remote Connection Server is set up!
+        api_key_path = "//blackhole/media/vfx/libs/ayonlib/deadline/api.txt"
+        if os.path.isfile(api_key_path):
+            with open(api_key_path, "r") as file:
+                ayon_api_key = file.readline().strip()
+        # [PHAROS] Only End
+
         site_id = os.environ.get("AYON_SITE_ID")
         shared_env_group = None
         if site_id:
-            hash_base = f"{site_id}|{getpass.getuser()}"
+            hash_base = "{}|{}".format(site_id, getpass.getuser())
             # jobs with host specific environment (e.g. Perforce workspace
             # of the render node) can share the cache only on the same host
             if job.GetJobEnvironmentKeyValue("AYON_ENV_CACHE_PER_HOST"):
-                hash_base = f"{hash_base}|{socket.gethostname()}"
-            hash_sha256 = sha256(hash_base.encode())
+                hash_base = "{}|{}".format(hash_base, socket.gethostname())
+            hash_sha256 = sha256(hash_base.encode('utf-8'))
             shared_env_group = hash_sha256.hexdigest()[-10:]
 
         def extract_to(target_path):
@@ -525,7 +535,9 @@ def inject_ayon_environment(deadlinePlugin):
         if "PATH" in contents:
             # Set os.environ[PATH] so studio settings' path entries
             # can be used to define search path for executables.
-            print(f">>> Setting 'PATH' Environment to: {contents['PATH']}")
+            print(">>> Setting 'PATH' Environment to: {}".format(
+                contents['PATH'])
+            )
             os.environ["PATH"] = contents["PATH"]
 
         # job id is not known at submission, e.g. Unreal remote rendering
@@ -579,9 +591,11 @@ def _sync_perforce_workspace(deadlinePlugin, job, contents):
         )
         return
 
-    filespec = f"//{workspace}/...@{changelist}"
+    filespec = "//{}/...@{}".format(workspace, changelist)
     args = [p4_executable, "-G", "-c", workspace, "sync", filespec]
-    print(f">>> Syncing Perforce workspace: {subprocess.list2cmdline(args)}")
+    print(">>> Syncing Perforce workspace: {}".format(
+        subprocess.list2cmdline(args))
+    )
     proc = subprocess.run(args, capture_output=True, env=env, check=False)
 
     errors = []
@@ -605,14 +619,15 @@ def _sync_perforce_workspace(deadlinePlugin, job, contents):
         if int(record.get("severity", 0)) > 2:
             errors.append(message)
         else:
-            print(f">>> {message}")
+            pass
+            print(">>> {}".format(message))
 
     if errors or (proc.returncode != 0 and not proc.stdout):
         stderr = proc.stderr.decode(errors="replace").strip()
         raise RuntimeError(
             "Perforce sync failed: {}".format("; ".join(errors) or stderr)
         )
-    print(f">>> Perforce sync finished, {synced} file(s) updated.")
+    print(">>> Perforce sync finished, {} file(s) updated.".format(synced))
 
 
 def _get_env_cache_timeout(job):
@@ -648,11 +663,11 @@ def _get_env_cache_path(job, shared_env_group):
         # 'exist_ok' keeps this safe when many workers start at once
         os.makedirs(export_dir_url, exist_ok=True)
     except (OSError, RuntimeError) as exc:
-        print(f">>> Unable to prepare environment cache folder: {exc}")
+        print(">>> Unable to prepare environment cache folder: {}".format(exc))
         return None
 
     return os.path.join(
-        export_dir_url, f"env_{job.JobId}_{shared_env_group}.json"
+        export_dir_url, "env_{}_{}.json".format(job.JobId, shared_env_group)
     )
 
 
@@ -706,27 +721,29 @@ def _extract_to_env_cache(export_path, extract_to):
             file this worker extracted. Publishing it for the other workers
             is best effort and never fails this worker.
     """
-    temp_export_path = f"{export_path}.{_get_worker_id()}.tmp"
+    temp_export_path = "{}.{}.tmp".format(export_path, _get_worker_id())
     try:
         print(
-            f">>> '{export_path}' with extracted environment doesn't exist"
-            " yet, running extraction process..."
+            ">>> '{}' with extracted environment doesn't exist"
+            " yet, running extraction process...".format(export_path)
         )
         extract_to(temp_export_path)
         if not os.path.exists(temp_export_path):
             raise RuntimeError(
                 "Extraction process did not create expected file"
-                f" '{temp_export_path}'."
+                " '{}'.".format(temp_export_path)
             )
         contents = _load_environments(temp_export_path)
 
-        print(f">>> Creating env var file {export_path}")
+        print(">>> Creating env var file {}".format(export_path))
         try:
             # atomic for readers, they see either no file or the full one
             os.replace(temp_export_path, export_path)
         except OSError as exc:
             # e.g. Windows refuses to replace a file another worker reads
-            print(f">>> Could not publish environment cache file: {exc}")
+            print(">>> Could not publish environment cache file: {}".format(
+                exc)
+            )
         return contents
     finally:
         _remove_silently(temp_export_path)
@@ -746,11 +763,13 @@ def _read_env_cache(export_path):
     if not os.path.exists(export_path):
         return None
 
-    print(f">>> Loading file '{export_path}' ...")
+    print(">>> Loading file '{}' ...".format(export_path))
     try:
         return _load_environments(export_path)
     except (OSError, ValueError) as exc:
-        print(f">>> Unable to use environment cache '{export_path}': {exc}")
+        print(">>> Unable to use environment cache '{}': {}".format(
+            export_path, exc)
+        )
         return None
 
 
@@ -772,13 +791,13 @@ def _extract_private_environments(extract_to):
     try:
         print(
             ">>> Running extraction process for this worker only into"
-            f" '{export_path}'..."
+            " '{}'...".format(export_path)
         )
         extract_to(export_path)
         if not os.path.exists(export_path):
             raise RuntimeError(
                 "Extraction process did not create expected file"
-                f" '{export_path}'."
+                " '{}'.".format(export_path)
             )
         return _load_environments(export_path)
     finally:
@@ -816,7 +835,7 @@ def _acquire_env_cache_lock(export_path, timeout):
             - '_LOCK_UNAVAILABLE': neither happened in time, extract into a
               worker private file instead.
     """
-    lock_path = f"{export_path}.lock"
+    lock_path = "{}.lock".format(export_path)
     token = _get_worker_id()
     give_up_at = time() + timeout * random.uniform(1.0, 1.25)
     waiting_logged = False
@@ -832,7 +851,7 @@ def _acquire_env_cache_lock(export_path, timeout):
             pass  # another worker holds the lock, fall through to wait
         except OSError as exc:
             # locking is not possible at all, e.g. on a read only share
-            print(f">>> Cannot use environment cache lock: {exc}")
+            print(">>> Cannot use environment cache lock: {}".format(exc))
             return _LOCK_UNAVAILABLE, None
         else:
             try:
@@ -845,10 +864,12 @@ def _acquire_env_cache_lock(export_path, timeout):
                 # lock file behind would block every other worker of this
                 # job until it ages out, and there is no reason to fail
                 # over it - extract into a private file instead.
-                print(f">>> Cannot write environment cache lock: {exc}")
+                print(">>> Cannot write environment cache lock: {}".format(
+                    exc)
+                )
                 _remove_silently(lock_path)
                 return _LOCK_UNAVAILABLE, None
-            print(f">>> Acquired extraction lock: {lock_path}")
+            print(">>> Acquired extraction lock: {}".format(lock_path))
             return _LOCK_ACQUIRED, token
 
         if _remove_abandoned_lock(lock_path):
@@ -857,15 +878,15 @@ def _acquire_env_cache_lock(export_path, timeout):
         if time() >= give_up_at:
             print(
                 ">>> Another worker did not finish extracting the"
-                f" environment within {timeout}s, extracting for this worker"
-                " instead."
+                " environment within {}s, extracting for this worker"
+                " instead.".format(timeout)
             )
             return _LOCK_UNAVAILABLE, None
 
         if not waiting_logged:
             print(
                 ">>> Another worker is extracting the environment cache"
-                f" file, waiting up to {timeout}s for: {export_path}"
+                " file, waiting up to {}s for: {}".format(timeout, export_path)
             )
             waiting_logged = True
 
@@ -895,8 +916,8 @@ def _remove_abandoned_lock(lock_path):
         return False
 
     print(
-        f">>> Lock '{lock_path}' looks abandoned ({lock_age:.0f}s old),"
-        " removing it."
+        ">>> Lock '{}' looks abandoned ({:.0f}s old),"
+        " removing it.".format(lock_path, lock_age)
     )
     try:
         os.remove(lock_path)
@@ -917,7 +938,7 @@ def _release_env_cache_lock(export_path, token):
         export_path (str): Path to the shared environment cache file.
         token (str): Token returned by '_acquire_env_cache_lock'.
     """
-    lock_path = f"{export_path}.lock"
+    lock_path = "{}.lock".format(export_path)
     try:
         with open(lock_path) as stream:
             current_token = stream.read().strip()
@@ -926,14 +947,14 @@ def _release_env_cache_lock(export_path, token):
 
     if current_token and current_token != token:
         print(
-            f">>> Extraction lock '{lock_path}' was taken over by another"
-            " worker, leaving it alone."
+            ">>> Extraction lock '{}' was taken over by another"
+            " worker, leaving it alone.".format(lock_path)
         )
         return
 
     try:
         os.remove(lock_path)
-        print(f">>> Released extraction lock: {lock_path}")
+        print(">>> Released extraction lock: {}".format(lock_path))
     except OSError:
         pass
 
@@ -957,7 +978,7 @@ def _load_environments(path):
 
     if not isinstance(contents, dict):
         raise ValueError(
-            f"File '{path}' does not contain environment variables."
+            "File '{}' does not contain environment variables.".format(path)
         )
     return contents
 
@@ -1016,7 +1037,7 @@ def _extract_environments(
     job
 ):
     """Calls `applications.extractenvironments` cli to get farm based envs."""
-    print(f">>> Extracting environments to: {export_path}")
+    print(">>> Extracting environments to: {}".format(export_path))
 
     add_kwargs = {
         "envgroup": "farm",
@@ -1024,6 +1045,7 @@ def _extract_environments(
         "folder": job.GetJobEnvironmentKeyValue("AYON_FOLDER_PATH"),
         "task": job.GetJobEnvironmentKeyValue("AYON_TASK_NAME"),
         "app": job.GetJobEnvironmentKeyValue("AYON_APP_NAME"),
+        "bundle": "{0}".format(ayon_bundle_name),
     }
     if not all(add_kwargs.values()):
         raise RuntimeError(
@@ -1038,11 +1060,11 @@ def _extract_environments(
         "addon",
         "applications",
         "extractenvironments",
-        export_path
+        export_path,
     ]
 
     for key, value in add_kwargs.items():
-        args.extend([f"--{key}", value])
+        args.extend(["--{}".format(key), value])
 
     environment = {
         "AYON_SERVER_URL": ayon_server_url,
@@ -1050,6 +1072,20 @@ def _extract_environments(
         "AYON_STUDIO_BUNDLE_NAME": ayon_studio_bundle_name,
         "AYON_BUNDLE_NAME": ayon_bundle_name,
     }
+
+    # [PHAROS] Only Start: Set custom env
+    # This can be removed once Ayon supports fallback values
+    # for bundle variables
+    env_pharos_houdini = job.GetJobEnvironmentKeyValue("PHAROS_HOUDINI") or "//blackhole/media/vfx/libs/pharos_houdini"  # noqa: E501
+    env_pharos_nuke = job.GetJobEnvironmentKeyValue("PHAROS_NUKE") or "//blackhole/media/vfx/libs/pharos_nuke"  # noqa: E501
+    env_pharos_vfxbase = job.GetJobEnvironmentKeyValue("PHAROS_VFX_BASE") or "//blackhole/media/vfx/libs/pharos_vfx_base"  # noqa: E501
+
+    environment.update ({
+        "PHAROS_HOUDINI": env_pharos_houdini,
+        "PHAROS_NUKE": env_pharos_nuke,
+        "PHAROS_VFX_BASE": env_pharos_vfxbase,
+    })
+    # [PHAROS] Only End
 
     for key in (
         "AYON_USE_STAGING",
@@ -1069,14 +1105,14 @@ def _extract_environments(
         deadlinePlugin.SetProcessEnvironmentVariable(env, val)
 
     args_str = subprocess.list2cmdline(args)
-    print(f">>> Executing: {exe} {args_str}")
+    print(">>> Executing: {} {}".format(exe, args_str))
     _process_exitcode = deadlinePlugin.RunProcess(
         exe, args_str, os.path.dirname(exe), -1
     )
     if _process_exitcode != 0:
         raise RuntimeError(
             "AYON process to extract environments"
-            f" exited with error code: {_process_exitcode}"
+            " exited with error code: {}".format(_process_exitcode)
         )
 
 
@@ -1165,13 +1201,15 @@ def handle_credentials(job):
             print(">>> Using API key from Additional AYON Servers.")
         else:
             print(
-                ">>> AYON Server URL submitted with job "
-                f"'{job_ayon_server_url}' has no API key defined "
+                (">>> AYON Server URL submitted with job "
+                "'{}' has no API key defined "
                 "in AYON Deadline plugin configuration,"
                 " `Additional AYON Servers` section."
                 " Use Deadline monitor to modify the values."
                 "Falling back to `AYON API key` set in `AYON Credentials`"
-                " section of AYON plugin configuration."
+                " section of AYON plugin configuration.").format(
+                    job_ayon_server_url
+                )
             )
         ayon_server_url = job_ayon_server_url
     if not all([ayon_server_url, ayon_api_key]):
@@ -1197,7 +1235,7 @@ def _get_ayon_api_key_from_additional_servers(config, server):
             then return the API key for that server.
 
     """
-    additional_servers: str = config.GetConfigEntryWithDefault(
+    additional_servers = config.GetConfigEntryWithDefault(
         "AyonAdditionalServerUrls", "").strip()
     if not additional_servers:
         return
@@ -1214,8 +1252,8 @@ def _get_ayon_api_key_from_additional_servers(config, server):
         # Log warning if additional server URL is misconfigured
         # without an API key
         if "@" not in line:
-            print("Configured additional server URL lacks "
-                  f"`@APIKEY` suffix: {line}")
+            print(("Configured additional server URL lacks "
+                   "`@APIKEY` suffix: {}").format(line))
             continue
 
         additional_server, api_key = line.split("@", 1)
@@ -1248,6 +1286,12 @@ def __main__(deadlinePlugin):
     ayon_render_job = job.GetJobEnvironmentKeyValue("AYON_RENDER_JOB")
     ayon_publish_job = job.GetJobEnvironmentKeyValue("AYON_PUBLISH_JOB")
     ayon_remote_job = job.GetJobEnvironmentKeyValue("AYON_REMOTE_PUBLISH")
+    ayon_has_bundle_envkey = job.GetJobEnvironmentKeyValue("AYON_BUNDLE_NAME")
+
+    print("ayon_render_job: {0}".format(ayon_render_job))
+    print("ayon_publish_job: {0}".format(ayon_publish_job))
+    print("ayon_remote_job: {0}".format(ayon_remote_job))
+    print("ayon_has_bundle_envkey: {0}".format(ayon_has_bundle_envkey))
 
     if ayon_publish_job == "1" and ayon_render_job == "1":
         raise RuntimeError(
@@ -1258,3 +1302,28 @@ def __main__(deadlinePlugin):
         inject_render_job_id(deadlinePlugin)
     if ayon_render_job == "1" or ayon_remote_job == "1":
         inject_ayon_environment(deadlinePlugin)
+
+    # If we have an ayon job but not enough environment keys
+    # specified for env injection, fall back to server url/ api key only.
+    if (
+        ayon_publish_job != "1"
+        and ayon_remote_job != "1"
+        and ayon_render_job != "1"
+        and ayon_has_bundle_envkey != ""
+    ):
+        print(">>> Setting fallback ayon credentials")
+        ayon_server_url, ayon_api_key = handle_credentials(job)
+
+        # Remove when Deadline Remote Connection Server is set up
+        api_key_path = "//blackhole/media/vfx/libs/ayonlib/deadline/api.txt"
+        if os.path.isfile(api_key_path):    
+            with open(api_key_path, "r") as file:
+                ayon_api_key = file.readline().strip()
+
+        credentials = {
+            "AYON_SERVER_URL": ayon_server_url,
+            "AYON_API_KEY": ayon_api_key
+        }
+        for env, val in credentials.items():
+            job.SetJobEnvironmentKeyValue(env, val)
+
