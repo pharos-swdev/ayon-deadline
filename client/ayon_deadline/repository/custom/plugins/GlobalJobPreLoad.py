@@ -1316,7 +1316,7 @@ def __main__(deadlinePlugin):
 
         # Remove when Deadline Remote Connection Server is set up
         api_key_path = "//blackhole/media/vfx/libs/ayonlib/deadline/api.txt"
-        if os.path.isfile(api_key_path):    
+        if os.path.isfile(api_key_path):
             with open(api_key_path, "r") as file:
                 ayon_api_key = file.readline().strip()
 
